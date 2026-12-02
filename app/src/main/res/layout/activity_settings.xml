@@ -188,6 +188,13 @@
                 android:layout_marginTop="8dp"
                 android:text="Put my classes in Google Calendar" />
 
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/sw_attend_ask"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="After each class, ask if I attended, and remind me in the evening" />
+
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
@@ -210,6 +217,29 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="Meal times" />
+
+            <Button
+                android:id="@+id/btn_semester"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Import semester file" />
+
+            <Button
+                android:id="@+id/btn_cleanup"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Remove old Aide events from Google Calendar" />
+
+            <Button
+                android:id="@+id/btn_theme"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" />
 
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"

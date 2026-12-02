@@ -7,27 +7,27 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.Lifecycle;
 
 import com.google.android.material.appbar.MaterialToolbar;
-import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-public class MainActivity extends AppCompatActivity {
+public class MainActivity extends BaseActivity {
 
-    private BottomNavigationView nav;
+    private ImageView navHome;
+    private ImageView navTimetable;
 
     private final ActivityResultLauncher<String[]> perms =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> { });
@@ -41,14 +41,15 @@ public class MainActivity extends AppCompatActivity {
         MaterialToolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
 
-        nav = findViewById(R.id.nav);
-        nav.setOnItemSelectedListener(item -> {
-            show(item.getItemId());
-            return true;
-        });
+        navHome = findViewById(R.id.nav_home);
+        navTimetable = findViewById(R.id.nav_timetable);
+        navHome.setOnClickListener(v -> show(R.id.nav_home));
+        navTimetable.setOnClickListener(v -> show(R.id.nav_timetable));
+        findViewById(R.id.nav_attendance).setOnClickListener(v -> startActivity(new Intent(this, AttendanceActivity.class)));
+        findViewById(R.id.nav_settings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         if (b == null) {
             if (wantsTimetable(getIntent())) {
-                nav.setSelectedItemId(R.id.nav_timetable);
+                show(R.id.nav_timetable);
             } else {
                 show(R.id.nav_home);
             }
@@ -62,9 +63,9 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (wantsTimetable(intent)) {
-            nav.setSelectedItemId(R.id.nav_timetable);
-        } else if (intent.hasExtra("voice") || intent.hasExtra("plan")) {
-            nav.setSelectedItemId(R.id.nav_home);
+            show(R.id.nav_timetable);
+        } else if (intent.hasExtra("voice") || intent.hasExtra("plan") || intent.hasExtra("ask") || intent.hasExtra("mark")) {
+            show(R.id.nav_home);
         }
         Fragment f = getSupportFragmentManager().findFragmentById(R.id.container);
         if (getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) {
@@ -76,6 +77,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        paintNav(getSupportFragmentManager().findFragmentById(R.id.container) instanceof TimetableFragment);
         android.content.Context app = getApplicationContext();
         Bg.run(() -> {
             Agenda.tick(app);
@@ -84,11 +86,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private static boolean wantsTimetable(Intent i) {
-        return i != null && (i.hasExtra("confirm") || i.hasExtra("review"));
+        return i != null && (i.hasExtra("confirm") || i.hasExtra("review") || i.hasExtra("attend") || i.hasExtra("change"));
     }
 
     void openTimetable() {
-        nav.setSelectedItemId(R.id.nav_timetable);
+        show(R.id.nav_timetable);
+    }
+
+    private void paintNav(boolean timetable) {
+        navHome.setImageResource(timetable ? R.drawable.nav_home : R.drawable.nav_home_on);
+        navTimetable.setImageResource(timetable ? R.drawable.nav_cal_on : R.drawable.nav_cal);
     }
 
     private void askPermissions() {
@@ -112,6 +119,9 @@ public class MainActivity extends AppCompatActivity {
             title = getString(R.string.app_name);
         }
         if (getSupportActionBar() != null) getSupportActionBar().setTitle(title);
+        paintNav(id == R.id.nav_timetable);
+        Fragment cur = getSupportFragmentManager().findFragmentById(R.id.container);
+        if (cur != null && cur.getClass() == f.getClass()) return;
         getSupportFragmentManager().beginTransaction().replace(R.id.container, f).commit();
     }
 

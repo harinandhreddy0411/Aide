@@ -6,7 +6,6 @@ import android.widget.Button;
 import android.widget.Toast;
 
 import androidx.activity.EdgeToEdge;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -16,7 +15,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import java.util.ArrayList;
 import java.util.List;
 
-public class SlotEditActivity extends AppCompatActivity {
+public class SlotEditActivity extends BaseActivity {
     private static final String[] TYPES = {"class", "lab", "tutorial", "lunch", "advisory"};
     private static final String[] TYPE_LABELS = {"Class", "Lab", "Tutorial", "Lunch break", "Advisory hour"};
 

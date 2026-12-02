@@ -21,6 +21,7 @@ public class NextItemWidget extends AppWidgetProvider {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, NextItemWidget.class));
         for (int id : ids) m.updateAppWidget(id, build(c));
+        TodayWidget.refresh(c);
     }
 
     private static RemoteViews build(Context c) {

@@ -6,12 +6,11 @@ import android.view.View;
 import android.widget.LinearLayout;
 
 import androidx.activity.EdgeToEdge;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.chip.ChipGroup;
 
-public class WeekActivity extends AppCompatActivity {
+public class WeekActivity extends BaseActivity {
     private LinearLayout list;
     private ChipGroup group;
 
@@ -44,7 +43,7 @@ public class WeekActivity extends AppCompatActivity {
 
     static String slotTitle(Db db, Db.Slot s) {
         if (s.type.equals("lunch")) return "Lunch Break";
-        if (s.type.equals("advisory")) return "Advisory Hour";
+        if (s.type.equals("advisory")) return s.label.isEmpty() ? "Advisory Hour" : s.label;
         String name = Schedule.subjectName(db, s.subjectId);
         return s.label.isEmpty() ? name : name + " · " + s.label;
     }

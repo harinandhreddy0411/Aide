@@ -9,7 +9,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +23,7 @@ final class Attendance {
         int held;
         int absent;
         int present;
+        int unmarked;
         double pct = 100;
         int skip = -1;
         int need;
@@ -54,6 +57,52 @@ final class Attendance {
         return out;
     }
 
+    static final class Pending {
+        String day;
+        Schedule.Block block;
+    }
+
+    static List<Schedule.Block> classesOn(Context c, Calendar day) {
+        List<Schedule.Block> out = new ArrayList<>();
+        for (Schedule.Block b : Schedule.resolve(c, day).blocks) {
+            if (!b.cat.equals("class") || b.slotId <= 0 || b.subjectId <= 0) continue;
+            if (!(b.ref instanceof Db.Slot) || ((Db.Slot) b.ref).optional) continue;
+            out.add(b);
+        }
+        return out;
+    }
+
+    static List<Pending> pending(Context c, String onlyDay) {
+        List<Pending> out = new ArrayList<>();
+        if (!on(c)) return out;
+        Db db = Db.get(c);
+        String from = Prefs.attendFrom(c);
+        Calendar d = Schedule.parseDay(from);
+        if (d == null) return out;
+        Set<String> abs = db.absences(from);
+        Map<String, int[]> marks = db.marks(from);
+        Calendar today = midnight();
+        Calendar now = Calendar.getInstance();
+        int nowMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        while (!d.after(today)) {
+            String key = Agenda.dayKey(d.getTimeInMillis());
+            boolean isToday = d.getTimeInMillis() == today.getTimeInMillis();
+            if (onlyDay == null || onlyDay.equals(key)) {
+                for (Schedule.Block b : countedOn(c, d)) {
+                    if (isToday && b.end > nowMin) continue;
+                    String mk = key + "|" + b.slotId;
+                    if (marks.containsKey(mk) || abs.contains(mk)) continue;
+                    Pending p = new Pending();
+                    p.day = key;
+                    p.block = b;
+                    out.add(p);
+                }
+            }
+            d.add(Calendar.DAY_OF_MONTH, 1);
+        }
+        return out;
+    }
+
     static boolean hasClasses(Context c, Calendar day) {
         return !countedOn(c, day).isEmpty();
     }
@@ -70,6 +119,10 @@ final class Attendance {
     }
 
     static List<Row> compute(Context c) {
+        return compute(c, null, false);
+    }
+
+    static List<Row> compute(Context c, Set<String> extraAbs, boolean wholeToday) {
         List<Row> out = new ArrayList<>();
         String from = Prefs.attendFrom(c);
         Calendar d = Schedule.parseDay(from);
@@ -81,7 +134,8 @@ final class Attendance {
             r.subject = s;
             rows.put(s.id, r);
         }
-        Set<String> abs = db.absences(from);
+        Set<String> abs = new HashSet<>(db.absences(from));
+        Map<String, int[]> marks = db.marks(from);
         Calendar today = midnight();
         int nowMin = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) * 60 + Calendar.getInstance().get(Calendar.MINUTE);
         Map<String, int[]> weekly = new HashMap<>();
@@ -94,7 +148,7 @@ final class Attendance {
             for (Schedule.Block b : Schedule.resolve(c, d).blocks) {
                 if (!b.cat.equals("class") || b.cancelled || b.slotId <= 0 || b.subjectId <= 0) continue;
                 if (!(b.ref instanceof Db.Slot)) continue;
-                if (isToday && b.end > nowMin) continue;
+                if (isToday && !wholeToday && b.end > nowMin) continue;
                 Db.Slot s = (Db.Slot) b.ref;
                 Row r = rows.get(b.subjectId);
                 if (r == null) continue;
@@ -110,8 +164,25 @@ final class Attendance {
                     if (!b.optional) w[1] += u;
                     continue;
                 }
+                String mk = key + "|" + b.slotId;
+                int[] m = marks.get(mk);
+                int state = 0;
+                if (m != null) state = m[0];
+                else if (extraAbs != null && extraAbs.contains(mk)) state = Marks.BUNKED;
+                else if (abs.contains(mk)) state = Marks.BUNKED;
+                else if (isToday && wholeToday && b.end > nowMin) state = Marks.PRESENT;
+                if (state == Marks.CANCELLED) continue;
+                if (state == 0) {
+                    r.unmarked++;
+                    continue;
+                }
+                if (state == Marks.OTHER) {
+                    Row o = rows.get((long) m[1]);
+                    if (o != null) o.held += u;
+                    continue;
+                }
                 r.held += u;
-                if (abs.contains(key + "|" + b.slotId)) w[0] += u;
+                if (state == Marks.BUNKED) w[0] += u;
             }
             d.add(Calendar.DAY_OF_MONTH, 1);
         }
@@ -138,8 +209,59 @@ final class Attendance {
         return out;
     }
 
+    private static Map<Long, Row> byId(List<Row> rows) {
+        Map<Long, Row> m = new HashMap<>();
+        for (Row r : rows) m.put(r.subject.id, r);
+        return m;
+    }
+
+    static String skipToday(Context c) {
+        if (!on(c)) return "";
+        Calendar today = midnight();
+        String key = Agenda.dayKey(today.getTimeInMillis());
+        Calendar now = Calendar.getInstance();
+        int nowMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE);
+        Set<String> extra = new HashSet<>();
+        Set<Long> subjects = new LinkedHashSet<>();
+        for (Schedule.Block b : countedOn(c, today)) {
+            if (b.end <= nowMin) continue;
+            extra.add(key + "|" + b.slotId);
+            subjects.add(b.subjectId);
+        }
+        if (extra.isEmpty()) return "";
+        Map<Long, Row> base = byId(compute(c, null, true));
+        Map<Long, Row> sim = byId(compute(c, extra, true));
+        StringBuilder risky = new StringBuilder();
+        StringBuilder tight = new StringBuilder();
+        StringBuilder safe = new StringBuilder();
+        for (long id : subjects) {
+            Row b = base.get(id);
+            Row s = sim.get(id);
+            if (b == null || s == null) continue;
+            String name = s.subject.name;
+            String pct = s.low ? String.format(java.util.Locale.US, "%.1f%%", s.pct) : Math.round(s.pct) + "%";
+            if (s.low) {
+                if (b.low) risky.append(name).append(" is already below ").append(s.subject.minPct).append("%, skipping takes it to ").append(pct).append('\n');
+                else risky.append(name).append(" would drop to ").append(pct).append(", below ").append(s.subject.minPct).append("%\n");
+            } else if (s.skip <= 0) {
+                tight.append(name).append(" would sit at ").append(pct).append(" with nothing to spare\n");
+            } else {
+                if (safe.length() > 0) safe.append(", ");
+                safe.append(name).append(' ').append(pct);
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        if (risky.length() == 0 && tight.length() == 0) {
+            out.append("You can skip the rest of today and every subject stays above its minimum (").append(safe).append(").");
+            return out.toString();
+        }
+        out.append("If you skip the rest of today:\n").append(risky).append(tight);
+        if (safe.length() > 0) out.append("Still fine: ").append(safe);
+        return out.toString().trim();
+    }
+
     static String line(Row r) {
-        if (r.held == 0) return "No classes counted yet";
+        if (r.held == 0) return r.unmarked > 0 ? r.unmarked + " unmarked, nothing counted yet" : "No classes counted yet";
         String unit = r.subject.kind.equals("lab") ? "sessions" : "periods";
         String base = r.present + " of " + r.held + " " + unit + ", " + Math.round(r.pct) + "%";
         if (r.low) {
@@ -165,32 +287,99 @@ final class Attendance {
         return sb.length() == 0 ? "" : "Attendance\n" + sb;
     }
 
-    static void markDialog(Activity a, String dayKey, Runnable done) {
+    static Schedule.Block find(Context c, String dayKey, long slotId) {
+        Calendar day = Schedule.parseDay(dayKey);
+        if (day == null) return null;
+        for (Schedule.Block b : classesOn(c, day)) if (b.slotId == slotId) return b;
+        return null;
+    }
+
+    static void markSheet(Activity a, String dayKey, long slotId, Runnable done) {
+        Schedule.Block b = find(a, dayKey, slotId);
+        if (b == null) {
+            if (done != null) done.run();
+            return;
+        }
+        String[] items = {"Present", "Bunked", "Cancelled", "Taken by other faculty"};
+        new MaterialAlertDialogBuilder(a)
+                .setTitle(b.title + ", " + Ui.clock(b.start) + " to " + Ui.clock(b.end))
+                .setItems(items, (d, i) -> {
+                    if (i < 3) {
+                        Marks.set(a, dayKey, slotId, i + 1, 0);
+                        if (done != null) done.run();
+                    } else {
+                        pickOther(a, dayKey, b, done);
+                    }
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    static void pickOther(Activity a, String dayKey, Schedule.Block b, Runnable done) {
+        List<Db.Subject> subs = new ArrayList<>();
+        for (Db.Subject s : Db.get(a).subjects()) if (s.id != b.subjectId) subs.add(s);
+        String[] names = new String[subs.size()];
+        for (int i = 0; i < names.length; i++) names[i] = subs.get(i).name;
+        new MaterialAlertDialogBuilder(a)
+                .setTitle("Which subject was taught?")
+                .setItems(names, (d, i) -> {
+                    Marks.set(a, dayKey, b.slotId, Marks.OTHER, subs.get(i).id);
+                    if (done != null) done.run();
+                })
+                .setNegativeButton("Back", (d, w) -> markSheet(a, dayKey, b.slotId, done))
+                .show();
+    }
+
+    static void dayDialog(Activity a, String dayKey, Runnable done) {
         Calendar day = Schedule.parseDay(dayKey);
         if (day == null) return;
-        List<Schedule.Block> list = countedOn(a, day);
+        List<Schedule.Block> list = classesOn(a, day);
         if (list.isEmpty()) {
             Toast.makeText(a, "No counted classes on that day.", Toast.LENGTH_LONG).show();
             if (done != null) done.run();
             return;
         }
         Db db = Db.get(a);
-        Set<Long> already = db.absencesOn(dayKey);
+        Set<Long> legacy = db.absencesOn(dayKey);
         String[] labels = new String[list.size()];
-        boolean[] checked = new boolean[list.size()];
         for (int i = 0; i < labels.length; i++) {
             Schedule.Block b = list.get(i);
-            labels[i] = Ui.clock(b.start) + "  " + b.title;
-            checked[i] = already.contains(b.slotId);
+            String st = Marks.label(a, db.mark(dayKey, b.slotId), legacy.contains(b.slotId));
+            labels[i] = Ui.clock(b.start) + "  " + b.title + "   " + (st.isEmpty() ? "Unmarked" : st);
         }
         new MaterialAlertDialogBuilder(a)
-                .setTitle("Tick the classes you missed")
-                .setMultiChoiceItems(labels, checked, (d, i, on) -> checked[i] = on)
-                .setPositiveButton("Save", (d, w) -> {
-                    for (int i = 0; i < labels.length; i++) db.setAbsent(dayKey, list.get(i).slotId, checked[i]);
+                .setTitle("Mark classes")
+                .setItems(labels, (d, i) -> markSheet(a, dayKey, list.get(i).slotId, () -> {
+                    if (done != null) done.run();
+                    dayDialog(a, dayKey, done);
+                }))
+                .setPositiveButton("All unmarked present", (d, w) -> {
+                    markAllPresent(a, dayKey);
                     if (done != null) done.run();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("Close", null)
                 .show();
+    }
+
+    static int markAllPresent(Context c, String dayKey) {
+        int n = 0;
+        for (Pending p : pending(c, dayKey)) {
+            Marks.set(c, p.day, p.block.slotId, Marks.PRESENT, 0);
+            n++;
+        }
+        return n;
+    }
+
+    static int markEveryPendingPresent(Context c) {
+        int n = 0;
+        for (Pending p : pending(c, null)) {
+            Marks.set(c, p.day, p.block.slotId, Marks.PRESENT, 0);
+            n++;
+        }
+        return n;
+    }
+
+    static int unmarkedTotal(Context c) {
+        return pending(c, null).size();
     }
 }

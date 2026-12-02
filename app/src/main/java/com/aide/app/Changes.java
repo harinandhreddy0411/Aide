@@ -359,6 +359,7 @@ final class Changes {
         String target = "slot:" + slotId;
         db.deleteExceptionsWhere("flex", target, key);
         if (arg != null) db.saveException(exc("flex", key, key, target, arg, ""));
+        Notify.cancel(c, Agenda.doubtId(slotId));
         Schedule.changed(c);
     }
 

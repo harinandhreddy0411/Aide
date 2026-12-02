@@ -23,6 +23,7 @@
     </queries>
 
     <application
+        android:name=".Aide"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -99,8 +100,21 @@
             android:exported="false" />
 
         <receiver
+            android:name=".TodayWidget"
+            android:exported="false"
+            android:label="Today's classes">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_info" />
+        </receiver>
+
+        <receiver
             android:name=".NextItemWidget"
-            android:exported="false">
+            android:exported="false"
+            android:label="Next item">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

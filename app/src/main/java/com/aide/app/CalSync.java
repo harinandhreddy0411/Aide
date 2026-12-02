@@ -125,6 +125,18 @@ final class CalSync {
         return null;
     }
 
+    static int staleCount(Context c) {
+        return CalendarHelper.eventsWithDescription(c, TAG).size();
+    }
+
+    static synchronized int removeAll(Context c) {
+        if (!CalendarHelper.has(c)) return 0;
+        List<Long> ids = CalendarHelper.eventsWithDescription(c, TAG);
+        for (long id : ids) CalendarHelper.delete(c, id);
+        Db.get(c).deleteAllSync();
+        return ids.size();
+    }
+
     static void maybe(Context c) {
         if (System.currentTimeMillis() - Prefs.lastSyncAt(c) > 3L * 3600000L) run(c);
     }

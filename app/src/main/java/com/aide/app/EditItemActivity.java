@@ -10,7 +10,6 @@ import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.chip.Chip;
@@ -24,10 +23,11 @@ import com.google.android.material.timepicker.TimeFormat;
 
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
-public class EditItemActivity extends AppCompatActivity {
+public class EditItemActivity extends BaseActivity {
     private long id;
     private long eventId = -1;
     private boolean done;
@@ -38,6 +38,8 @@ public class EditItemActivity extends AppCompatActivity {
     private ChipGroup offsetGroup;
     private Button dateBtn;
     private Button timeBtn;
+    private Button subjectBtn;
+    private long subjectId;
 
     private final ActivityResultLauncher<String[]> perms =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> {
@@ -57,6 +59,7 @@ public class EditItemActivity extends AppCompatActivity {
         i.putExtra("start", it.start);
         i.putExtra("offsets", it.offsets);
         i.putExtra("done", it.done);
+        i.putExtra("subject", it.subjectId);
         return i;
     }
 
@@ -75,11 +78,13 @@ public class EditItemActivity extends AppCompatActivity {
         offsetGroup = findViewById(R.id.offset_group);
         dateBtn = findViewById(R.id.btn_date);
         timeBtn = findViewById(R.id.btn_time);
+        subjectBtn = findViewById(R.id.btn_subject);
 
         Intent in = getIntent();
         id = in.getLongExtra("id", 0);
         eventId = in.getLongExtra("event_id", -1);
         done = in.getBooleanExtra("done", false);
+        subjectId = in.getLongExtra("subject", 0);
         long start = in.getLongExtra("start", 0);
         if (start == 0) {
             when.add(Calendar.DAY_OF_MONTH, 1);
@@ -97,6 +102,7 @@ public class EditItemActivity extends AppCompatActivity {
         String kind = in.getStringExtra("kind");
         int chip = R.id.chip_task;
         if ("viva".equals(kind)) chip = R.id.chip_viva;
+        else if ("assignment".equals(kind)) chip = R.id.chip_assignment;
         else if ("other".equals(kind) || "subscription".equals(kind)) chip = R.id.chip_other;
         kindGroup.check(chip);
 
@@ -112,6 +118,7 @@ public class EditItemActivity extends AppCompatActivity {
             }
         }
 
+        subjectBtn.setOnClickListener(v -> pickSubject());
         dateBtn.setOnClickListener(v -> pickDate());
         timeBtn.setOnClickListener(v -> pickTime());
         findViewById(R.id.btn_save).setOnClickListener(v -> save());
@@ -129,7 +136,27 @@ public class EditItemActivity extends AppCompatActivity {
         render();
     }
 
+    private void renderSubject() {
+        Db.Subject s = subjectId > 0 ? Db.get(this).subject(subjectId) : null;
+        subjectBtn.setText(s == null ? "None" : s.name);
+    }
+
+    private void pickSubject() {
+        List<Db.Subject> all = Db.get(this).subjects();
+        String[] names = new String[all.size() + 1];
+        names[0] = "None";
+        for (int i = 0; i < all.size(); i++) names[i + 1] = all.get(i).name;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Subject")
+                .setItems(names, (d, i) -> {
+                    subjectId = i == 0 ? 0 : all.get(i - 1).id;
+                    renderSubject();
+                })
+                .show();
+    }
+
     private void render() {
+        renderSubject();
         dateBtn.setText(new SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(when.getTime()));
         timeBtn.setText(new SimpleDateFormat("h:mm a", Locale.getDefault()).format(when.getTime()));
     }
@@ -169,6 +196,7 @@ public class EditItemActivity extends AppCompatActivity {
     private String kindKey() {
         int c = kindGroup.getCheckedChipId();
         if (c == R.id.chip_viva) return "viva";
+        if (c == R.id.chip_assignment) return "assignment";
         if (c == R.id.chip_other) return "other";
         return "task";
     }
@@ -200,6 +228,7 @@ public class EditItemActivity extends AppCompatActivity {
         it.id = id;
         it.title = t;
         it.kind = kindKey();
+        it.subjectId = subjectId;
         it.start = when.getTimeInMillis();
         it.offsets = offsetsCsv();
         it.eventId = eventId;

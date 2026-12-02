@@ -4,11 +4,10 @@ import android.os.Bundle;
 import android.widget.LinearLayout;
 
 import androidx.activity.EdgeToEdge;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.appbar.MaterialToolbar;
 
-public class MealsActivity extends AppCompatActivity {
+public class MealsActivity extends BaseActivity {
     private static final String[] TITLES = {
             "Breakfast on weekdays", "Breakfast on weekends", "Lunch on weekends and holidays",
             "Dinner on weekdays", "Dinner on weekends"};
