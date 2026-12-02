@@ -1,43 +1,85 @@
 # Aide
 
-A personal Android app for a student's day: class timetable, attendance tracking with a 75% check, and reminders for tasks and daily practice. Built with Java, XML and Material 3. Everything is stored on the phone.
+A personal Android app that runs my college day: timetable, attendance against the 75% rule, and task reminders. Built for one user on one phone (Pixel 8a), so it is opinionated and has no accounts or backend.
 
-Aide started as a private app for one person. It is shared as it is.
+Native Android, Java + XML, Material 3. Package `com.aide.app`.
 
-## What it does
+## Features
 
-- **Timetable** for Monday to Friday, with the day view, a weekly editor, subjects (theory and lab, each with its own minimum attendance) and meal times.
-- **Day changes** without touching the weekly timetable: holidays and exam periods, cancelled classes, moved classes, a Saturday that follows another weekday's timetable, and a faculty member taking a free slot.
-- **Attendance** per subject with a present, absent and percentage view. For each subject it shows how many classes you can still skip, or how many you must attend, to stay above the minimum.
-- **Reminders** for tasks and one-off items, a morning brief, and daily practice slots that ask at the end whether you did it.
-- **Google Calendar sync** for the next 14 days of classes, with a reminder before the first class.
-- **Home screen widget** showing the next item.
-- **Optional AI features** that need a Gemini API key: quick add by typing or voice, plan my day, timetable changes in plain words, and reading a timetable from a photo. The rest of the app works without a key.
+**Timetable**
+- Weekly timetable with labs kept separate from theory classes
+- Meals, advisory, tutorial and self-learning hours handled as their own slot types
+- Holidays and Saturday workdays: Aide asks the evening before, not the same day
+- Semester import from a single JSON file (subjects, slots, dates, holidays), so a new semester is one import instead of retyping everything
+- Calendar sync, with a cleanup tool that removes only the events Aide created
 
-## Important: it comes with the author's timetable
+**Attendance**
+- After each class a notification asks: Present, Bunked or Cancelled
+- "Taken by another faculty" is chosen in-app by picking the subject that actually taught
+- Classes you never mark stay unmarked and don't count; an evening reminder lists what is still open
+- Per-subject percentage, a progress bar and how many classes you can still skip (or must attend) to stay at 75%
 
-A fresh install starts with the author's subjects, slots, rooms and meal times already loaded. There is no blank first-run setup yet. To make it your own, open Timetable, then More, then "Edit the weekly timetable" and "Subjects and attendance rules", and change or remove what you don't need. With a Gemini key you can also use "Replace timetable from a photo".
+**Tasks and reminders**
+- Quick add in plain language, plus optional Gemini-powered planning, edits by text, and photo input (bring your own API key)
+- Home-screen widgets for the next item and today's agenda
 
-## Install
-
-1. Open the Releases page and download the latest `Aide-vX.Y.Z.apk`.
-2. Allow installing from that source when Android asks.
-3. Open Aide and allow the permissions you want: notifications, calendar, and usage access for long-use nudges.
-
-Android may warn that the app comes from an unknown developer. The source code is all here, so you can build it yourself instead.
-
-## Optional: Gemini key
-
-Create a free key in Google AI Studio, then open Aide, the three-dot menu, then Settings, and paste it. The key is stored encrypted on your phone and is only sent to Google's Gemini API. Free-tier limits apply, and Aide retries automatically when the limit is reached.
-
-## Build from source
-
-- Android Studio, JDK 17, Gradle 8.7, Android Gradle Plugin 8.6.1
-- minSdk 26, targetSdk 34, compileSdk 35
-- Open the folder that contains `settings.gradle`, then Run on a device.
-
-Pushing a tag that starts with `v` builds a signed APK in GitHub Actions and publishes it as a Release. It needs these repository secrets: `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
+**Look**
+- Instagram-inspired flat UI with story-style tray, light and dark mode, and a Follow-phone option
 
 ## Privacy
 
-Timetable, attendance and reminders stay in a local database on the phone. The only network use is the optional Gemini calls and Google Calendar sync through the phone's own calendar provider.
+- Everything lives in a local SQLite database and SharedPreferences on the device
+- The Gemini API key is stored encrypted with the Android Keystore
+- Network is used only for Gemini requests, and only when you use those features
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| Notifications | Per-class attendance prompts, reminders |
+| Calendar read/write | Timetable and task sync |
+| Boot completed | Reschedule alarms after a restart |
+| Internet | Gemini requests |
+| Usage access (optional) | Screen-usage tracking |
+
+## Build
+
+Requirements: Android Studio, JDK 17, Android SDK 35.
+
+```
+git clone https://github.com/harinandhreddy0411/Aide.git
+cd Aide
+./gradlew assembleDebug
+```
+
+Or open the folder in Android Studio, sync Gradle and press Run.
+
+| Setting | Value |
+|---|---|
+| minSdk | 26 |
+| targetSdk | 34 |
+| compileSdk | 35 |
+| Android Gradle Plugin | 8.6.1 |
+| Gradle | 8.7 |
+
+## Semester import
+
+Settings → Semester → pick a JSON file. The file defines the semester dates, subjects, weekly slots, meal slots and holiday/workday questions. Importing replaces the existing timetable, subjects and attendance marks, so use it at the start of a semester.
+
+## Project layout
+
+```
+app/src/main/java/com/aide/app/
+  Schedule.java        resolves a day into classes, holidays and banners
+  Attendance.java      mark-based attendance maths
+  Agenda.java          alarms and notifications
+  Db.java              SQLite schema and queries
+  SemesterImport.java  JSON semester loader
+  CalSync.java         calendar sync and cleanup
+  Gemini.java          Gemini API client
+  *Activity.java, *Fragment.java   UI
+```
+
+## Status
+
+Personal project in active development. Releases are built through a GitHub Actions pipeline.
