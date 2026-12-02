@@ -60,6 +60,34 @@ final class Prefs {
         sp(c).edit().putBoolean("brief_on", on).putInt("brief_min", min).apply();
     }
 
+    static String semStart(Context c) {
+        return sp(c).getString("sem_start", "");
+    }
+
+    static String semEnd(Context c) {
+        return sp(c).getString("sem_end", "");
+    }
+
+    static void setSemester(Context c, String start, String end) {
+        sp(c).edit().putString("sem_start", start == null ? "" : start).putString("sem_end", end == null ? "" : end).apply();
+    }
+
+    static boolean inSemester(Context c, String key) {
+        String s = semStart(c);
+        String e = semEnd(c);
+        if (!s.isEmpty() && key.compareTo(s) < 0) return false;
+        if (!e.isEmpty() && key.compareTo(e) > 0) return false;
+        return true;
+    }
+
+    static int theme(Context c) {
+        return sp(c).getInt("theme", 0);
+    }
+
+    static void setTheme(Context c, int mode) {
+        sp(c).edit().putInt("theme", mode).apply();
+    }
+
     static boolean screenOn(Context c) {
         return sp(c).getBoolean("screen_on", false);
     }
@@ -158,5 +186,21 @@ final class Prefs {
 
     static void setClassRemind(Context c, int m) {
         sp(c).edit().putInt("class_remind", m).apply();
+    }
+
+    static boolean attendAsk(Context c) {
+        return sp(c).getBoolean("attend_ask", true);
+    }
+
+    static void setAttendAsk(Context c, boolean on) {
+        sp(c).edit().putBoolean("attend_ask", on).apply();
+    }
+
+    static String attendAsked(Context c) {
+        return sp(c).getString("attend_asked", "");
+    }
+
+    static void setAttendAsked(Context c, String day) {
+        sp(c).edit().putString("attend_asked", day == null ? "" : day).apply();
     }
 }

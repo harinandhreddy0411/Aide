@@ -19,6 +19,7 @@ final class Notify {
     static final String PRACTICE = "aide_practice";
     static final String BRIEF = "aide_brief";
     static final String NUDGE = "aide_nudge";
+    static final String CLASSQ = "aide_classq";
 
     private static final int FLAGS = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
 
@@ -30,6 +31,7 @@ final class Notify {
         nm.createNotificationChannel(new NotificationChannel(PRACTICE, "Daily practice", NotificationManager.IMPORTANCE_HIGH));
         nm.createNotificationChannel(new NotificationChannel(BRIEF, "Morning brief", NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(NUDGE, "Screen time", NotificationManager.IMPORTANCE_DEFAULT));
+        nm.createNotificationChannel(new NotificationChannel(CLASSQ, "Class questions", NotificationManager.IMPORTANCE_HIGH));
         return Build.VERSION.SDK_INT < 33
                 || ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
     }

@@ -98,7 +98,7 @@ public class TimetableFragment extends Fragment {
         v.findViewById(R.id.day_next).setOnClickListener(x -> shift(1));
         dayTitle.setOnClickListener(x -> pickDate());
         v.findViewById(R.id.day_more).setOnClickListener(x -> more());
-        confirmBtn.setOnClickListener(x -> askNext(false));
+        confirmBtn.setOnClickListener(x -> askNext());
         cmdLayout.setEndIconOnClickListener(x -> submit());
         cmdLayout.setStartIconOnClickListener(x -> startVoice());
         cmd.setOnEditorActionListener((tv, action, e) -> {
@@ -122,12 +122,32 @@ public class TimetableFragment extends Fragment {
         Intent in = requireActivity().getIntent();
         if (in == null) return;
         String confirm = in.getStringExtra("confirm");
+        long slot = in.getLongExtra("slot", 0);
+        boolean pick = in.getBooleanExtra("pick", false);
         if (confirm != null) {
             in.removeExtra("confirm");
+            in.removeExtra("slot");
+            in.removeExtra("pick");
             Calendar d = Schedule.parseDay(confirm);
             if (d != null) day = d;
             refresh();
-            askNext(true);
+            if (slot > 0) askSlot(slot, pick);
+            else askNext();
+        }
+        String attend = in.getStringExtra("attend");
+        if (attend != null) {
+            in.removeExtra("attend");
+            Calendar d = Schedule.parseDay(attend);
+            if (d != null) day = d;
+            refresh();
+            Attendance.dayDialog(requireActivity(), key(), this::refresh);
+        }
+        if (in.hasExtra("change")) {
+            in.removeExtra("change");
+            day = today();
+            refresh();
+            cmd.requestFocus();
+            Toast.makeText(requireContext(), "Type or say what to change, or tap a class.", Toast.LENGTH_LONG).show();
         }
         if (in.hasExtra("review")) {
             in.removeExtra("review");
@@ -175,29 +195,29 @@ public class TimetableFragment extends Fragment {
         empty.setVisibility(info.blocks.isEmpty() ? View.VISIBLE : View.GONE);
         int open = 0;
         LayoutInflater inf = LayoutInflater.from(c);
-        Set<Long> absent = Attendance.on(c) ? Db.get(c).absencesOn(key()) : new HashSet<Long>();
+        boolean tracking = Attendance.on(c);
+        Db db = Db.get(c);
+        Set<Long> legacy = tracking ? db.absencesOn(key()) : new HashSet<Long>();
+        Calendar nowCal = Calendar.getInstance();
+        int nowMin = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE);
+        boolean past = day.getTimeInMillis() < t.getTimeInMillis();
         for (Schedule.Block b : info.blocks) {
             if (b.unresolved && !b.cancelled) open++;
-            blocks.addView(row(inf, c, b, absent.contains(b.slotId) && Attendance.counts(b)));
+            String mark = "";
+            if (tracking && b.cat.equals("class") && b.slotId > 0) {
+                mark = Marks.label(c, db.mark(key(), b.slotId), legacy.contains(b.slotId));
+                if (mark.isEmpty() && Attendance.counts(b) && (past || (isToday && b.end <= nowMin))) mark = "Unmarked";
+            }
+            blocks.addView(row(inf, c, b, mark));
         }
         confirmBtn.setVisibility(open > 0 ? View.VISIBLE : View.GONE);
         confirmBtn.setText(open == 1 ? "Confirm 1 slot" : "Confirm " + open + " slots");
     }
 
-    private int barColor(Context c, Schedule.Block b) {
-        int res = R.color.block_class;
-        if (b.cat.equals("meal")) res = R.color.block_meal;
-        else if (b.cat.equals("practice")) res = R.color.block_practice;
-        else if (b.cat.equals("item")) res = R.color.block_item;
-        else if (b.type.equals("lab")) res = R.color.block_lab;
-        return c.getColor(res);
-    }
-
-    private View row(LayoutInflater inf, Context c, Schedule.Block b, boolean missed) {
+    private View row(LayoutInflater inf, Context c, Schedule.Block b, String mark) {
         View row = inf.inflate(R.layout.item_block, blocks, false);
         ((TextView) row.findViewById(R.id.t_start)).setText(Ui.clock(b.start));
         ((TextView) row.findViewById(R.id.t_end)).setText(b.cat.equals("item") ? "" : Ui.clock(b.end));
-        row.findViewById(R.id.bar).setBackgroundColor(barColor(c, b));
         TextView title = row.findViewById(R.id.title);
         title.setText(b.title);
         if (b.cancelled) title.setPaintFlags(title.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
@@ -206,7 +226,7 @@ public class TimetableFragment extends Fragment {
         sub.setText(b.sub);
         sub.setVisibility(b.sub.isEmpty() ? View.GONE : View.VISIBLE);
         TextView status = row.findViewById(R.id.status);
-        String st = b.cancelled ? "Cancelled" : missed ? "Absent" : b.unresolved ? "Confirm" : b.optional ? "Optional" : "";
+        String st = b.cancelled ? "Cancelled" : !mark.isEmpty() ? mark : b.unresolved ? "Confirm" : b.optional ? "Optional" : "";
         status.setText(st);
         status.setVisibility(st.isEmpty() ? View.GONE : View.VISIBLE);
         row.setOnClickListener(x -> onBlock(b));
@@ -304,20 +324,33 @@ public class TimetableFragment extends Fragment {
         menu(b.title + ", " + Ui.clock(b.start), labels, acts, cancelable);
     }
 
-    private void askNext(boolean evening) {
+    private void askNext() {
         if (!isAdded()) return;
         Context c = requireContext();
         List<Schedule.Block> open = Schedule.unresolved(c, day);
-        if (open.isEmpty()) {
-            if (evening && Attendance.on(c) && Attendance.hasClasses(c, day)) {
-                Attendance.markDialog(requireActivity(), key(), this::refresh);
+        if (open.isEmpty()) return;
+        flexMenu(open.get(0), () -> {
+            refresh();
+            askNext();
+        }, false);
+    }
+
+    private void askSlot(long slot, boolean pick) {
+        if (!isAdded()) return;
+        Context c = requireContext();
+        for (Schedule.Block b : Schedule.resolve(c, day).blocks) {
+            if (b.slotId != slot || !b.flexible || !(b.ref instanceof Db.Slot)) continue;
+            if (pick) {
+                String k = key();
+                pickSubject(sub -> {
+                    Changes.setFlex(c, slot, k, "taken:" + sub.id);
+                    refresh();
+                });
+            } else {
+                flexMenu(b, this::refresh, true);
             }
             return;
         }
-        flexMenu(open.get(0), () -> {
-            refresh();
-            askNext(evening);
-        }, false);
     }
 
     private void slotMenu(Schedule.Block b) {
@@ -354,13 +387,9 @@ public class TimetableFragment extends Fragment {
                 })
                 .setNegativeButton("Keep", null)
                 .show());
-        if (Attendance.on(c) && Attendance.counts(b)) {
-            boolean missed = Db.get(c).absencesOn(k).contains(id);
-            labels.add(missed ? "Mark present" : "Mark absent");
-            acts.add(() -> {
-                Db.get(c).setAbsent(k, id, !missed);
-                refresh();
-            });
+        if (Attendance.on(c) && b.cat.equals("class") && b.subjectId > 0) {
+            labels.add("Mark attendance");
+            acts.add(() -> Attendance.markSheet(requireActivity(), k, id, this::refresh));
         }
         labels.add("Undo today's changes to it");
         acts.add(() -> {

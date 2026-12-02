@@ -27,6 +27,7 @@ final class Db extends SQLiteOpenHelper {
         long eventId = -1;
         long calId = -1;
         boolean done;
+        long subjectId;
 
         int[] offsetArray() {
             return parse(offsets);
@@ -99,6 +100,15 @@ final class Db extends SQLiteOpenHelper {
         int endMin;
     }
 
+    static final class DayAsk {
+        long id;
+        String from;
+        String to;
+        String kind;
+        String label;
+        int state;
+    }
+
     static final class Sync {
         long eventId;
         String sig;
@@ -130,6 +140,10 @@ final class Db extends SQLiteOpenHelper {
     private static final String MEALS_SQL = "CREATE TABLE meals (kind TEXT NOT NULL, dow INTEGER NOT NULL, start_min INTEGER NOT NULL, "
             + "end_min INTEGER NOT NULL, PRIMARY KEY (kind, dow))";
     private static final String ABS_SQL = "CREATE TABLE absences (day TEXT NOT NULL, slot_id INTEGER NOT NULL, PRIMARY KEY (day, slot_id))";
+    private static final String ASKS_SQL = "CREATE TABLE day_asks (id INTEGER PRIMARY KEY AUTOINCREMENT, from_day TEXT NOT NULL, "
+            + "to_day TEXT NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, state INTEGER NOT NULL DEFAULT 0)";
+    private static final String MARKS_SQL = "CREATE TABLE marks (day TEXT NOT NULL, slot_id INTEGER NOT NULL, state INTEGER NOT NULL, "
+            + "subject_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, slot_id))";
     private static final String SYNC_SQL = "CREATE TABLE cal_sync (k TEXT PRIMARY KEY, event_id INTEGER NOT NULL, sig TEXT NOT NULL)";
 
     private static final int[] PERIOD_START = {540, 590, 650, 700, 750, 800, 850, 910, 960};
@@ -143,18 +157,20 @@ final class Db extends SQLiteOpenHelper {
     }
 
     private Db(Context c) {
-        super(c, "aide.db", null, 5);
+        super(c, "aide.db", null, 8);
     }
 
     @Override
     public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, kind TEXT NOT NULL, "
-                + "start_ms INTEGER NOT NULL, offsets TEXT, event_id INTEGER DEFAULT -1, cal_id INTEGER DEFAULT -1, done INTEGER NOT NULL DEFAULT 0)");
+                + "start_ms INTEGER NOT NULL, offsets TEXT, event_id INTEGER DEFAULT -1, cal_id INTEGER DEFAULT -1, done INTEGER NOT NULL DEFAULT 0, subject_id INTEGER NOT NULL DEFAULT 0)");
         d.execSQL(JOBS_SQL);
         d.execSQL(ROUTINES_SQL);
         d.execSQL(LOG_SQL);
         createSchedule(d);
         d.execSQL(ABS_SQL);
+        d.execSQL(ASKS_SQL);
+        d.execSQL(MARKS_SQL);
     }
 
     @Override
@@ -169,6 +185,9 @@ final class Db extends SQLiteOpenHelper {
         }
         if (oldVersion < 4) createSchedule(d);
         if (oldVersion < 5) d.execSQL(ABS_SQL);
+        if (oldVersion < 6) d.execSQL("ALTER TABLE items ADD COLUMN subject_id INTEGER NOT NULL DEFAULT 0");
+        if (oldVersion < 7) d.execSQL(ASKS_SQL);
+        if (oldVersion < 8) d.execSQL(MARKS_SQL);
     }
 
     @Override
@@ -505,8 +524,102 @@ final class Db extends SQLiteOpenHelper {
         }
     }
 
+    private static DayAsk readAsk(Cursor c) {
+        DayAsk a = new DayAsk();
+        a.id = c.getLong(c.getColumnIndexOrThrow("id"));
+        a.from = c.getString(c.getColumnIndexOrThrow("from_day"));
+        a.to = c.getString(c.getColumnIndexOrThrow("to_day"));
+        a.kind = c.getString(c.getColumnIndexOrThrow("kind"));
+        a.label = c.getString(c.getColumnIndexOrThrow("label"));
+        a.state = c.getInt(c.getColumnIndexOrThrow("state"));
+        return a;
+    }
+
+    synchronized List<DayAsk> dayAsks() {
+        List<DayAsk> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query("day_asks", null, null, null, null, null, "from_day ASC, id ASC")) {
+            while (c.moveToNext()) out.add(readAsk(c));
+        }
+        return out;
+    }
+
+    synchronized DayAsk dayAsk(long id) {
+        try (Cursor c = getReadableDatabase().query("day_asks", null, "id=?", new String[]{String.valueOf(id)}, null, null, null)) {
+            return c.moveToFirst() ? readAsk(c) : null;
+        }
+    }
+
+    synchronized List<DayAsk> dueAsks(String todayKey, String tomorrowKey) {
+        List<DayAsk> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query("day_asks", null, "state=0 AND from_day<=? AND to_day>=?",
+                new String[]{tomorrowKey, todayKey}, null, null, "from_day ASC, id ASC")) {
+            while (c.moveToNext()) out.add(readAsk(c));
+        }
+        return out;
+    }
+
+    synchronized void saveDayAsk(DayAsk a) {
+        ContentValues v = new ContentValues();
+        v.put("from_day", a.from);
+        v.put("to_day", a.to);
+        v.put("kind", a.kind);
+        v.put("label", a.label);
+        v.put("state", a.state);
+        getWritableDatabase().insert("day_asks", null, v);
+    }
+
+    synchronized void setAskState(long id, int state) {
+        ContentValues v = new ContentValues();
+        v.put("state", state);
+        getWritableDatabase().update("day_asks", v, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    synchronized void clearDayAsks() {
+        getWritableDatabase().delete("day_asks", null, null);
+    }
+
+    synchronized void deleteDayModesFrom(String key) {
+        getWritableDatabase().delete("exceptions", "kind IN ('holiday','exam','follow') AND d_to >= ?", new String[]{key});
+    }
+
+    synchronized void deleteAllSubjects() {
+        getWritableDatabase().delete("subjects", null, null);
+    }
+
     synchronized void clearAbsences() {
         getWritableDatabase().delete("absences", null, null);
+        getWritableDatabase().delete("marks", null, null);
+    }
+
+    synchronized Map<String, int[]> marks(String fromKey) {
+        Map<String, int[]> out = new HashMap<>();
+        try (Cursor c = getReadableDatabase().query("marks", null, "day >= ?", new String[]{fromKey}, null, null, null)) {
+            while (c.moveToNext()) {
+                out.put(c.getString(c.getColumnIndexOrThrow("day")) + "|" + c.getLong(c.getColumnIndexOrThrow("slot_id")),
+                        new int[]{c.getInt(c.getColumnIndexOrThrow("state")), (int) c.getLong(c.getColumnIndexOrThrow("subject_id"))});
+            }
+        }
+        return out;
+    }
+
+    synchronized int[] mark(String day, long slotId) {
+        try (Cursor c = getReadableDatabase().query("marks", null, "day=? AND slot_id=?", new String[]{day, String.valueOf(slotId)}, null, null, null)) {
+            if (!c.moveToFirst()) return null;
+            return new int[]{c.getInt(c.getColumnIndexOrThrow("state")), (int) c.getLong(c.getColumnIndexOrThrow("subject_id"))};
+        }
+    }
+
+    synchronized void setMark(String day, long slotId, int state, long subjectId) {
+        ContentValues v = new ContentValues();
+        v.put("day", day);
+        v.put("slot_id", slotId);
+        v.put("state", state);
+        v.put("subject_id", subjectId);
+        getWritableDatabase().insertWithOnConflict("marks", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    synchronized void clearMark(String day, long slotId) {
+        getWritableDatabase().delete("marks", "day=? AND slot_id=?", new String[]{day, String.valueOf(slotId)});
     }
 
     synchronized Map<String, Sync> calSync() {
@@ -530,6 +643,10 @@ final class Db extends SQLiteOpenHelper {
         getWritableDatabase().insertWithOnConflict("cal_sync", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
+    synchronized void deleteAllSync() {
+        getWritableDatabase().delete("cal_sync", null, null);
+    }
+
     synchronized void deleteSync(String key) {
         getWritableDatabase().delete("cal_sync", "k=?", new String[]{key});
     }
@@ -544,6 +661,7 @@ final class Db extends SQLiteOpenHelper {
         it.eventId = c.getLong(c.getColumnIndexOrThrow("event_id"));
         it.calId = c.getLong(c.getColumnIndexOrThrow("cal_id"));
         it.done = c.getInt(c.getColumnIndexOrThrow("done")) == 1;
+        it.subjectId = c.getLong(c.getColumnIndexOrThrow("subject_id"));
         return it;
     }
 
@@ -556,6 +674,7 @@ final class Db extends SQLiteOpenHelper {
         v.put("event_id", it.eventId);
         v.put("cal_id", it.calId);
         v.put("done", it.done ? 1 : 0);
+        v.put("subject_id", it.subjectId);
         SQLiteDatabase d = getWritableDatabase();
         if (it.id > 0) {
             d.update("items", v, "id=?", new String[]{String.valueOf(it.id)});

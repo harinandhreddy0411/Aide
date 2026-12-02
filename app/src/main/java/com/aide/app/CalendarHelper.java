@@ -146,6 +146,31 @@ final class CalendarHelper {
         }
     }
 
+    static List<Long> eventsWithDescription(Context c, String prefix) {
+        List<Long> out = new ArrayList<>();
+        if (!has(c)) return out;
+        List<Cal> cals = calendars(c);
+        if (cals.isEmpty()) return out;
+        StringBuilder in = new StringBuilder();
+        List<String> args = new ArrayList<>();
+        for (Cal k : cals) {
+            if (in.length() > 0) in.append(",");
+            in.append("?");
+            args.add(String.valueOf(k.id));
+        }
+        args.add(prefix + "%");
+        try (Cursor q = c.getContentResolver().query(CalendarContract.Events.CONTENT_URI,
+                new String[]{CalendarContract.Events._ID},
+                CalendarContract.Events.CALENDAR_ID + " IN (" + in + ") AND " + CalendarContract.Events.DESCRIPTION
+                        + " LIKE ? AND " + CalendarContract.Events.DELETED + "=0",
+                args.toArray(new String[0]), null)) {
+            if (q == null) return out;
+            while (q.moveToNext()) out.add(q.getLong(0));
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     static void delete(Context c, long eventId) {
         try {
             c.getContentResolver().delete(ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId), null, null);

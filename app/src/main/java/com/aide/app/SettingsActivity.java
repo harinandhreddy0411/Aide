@@ -1,6 +1,8 @@
 package com.aide.app;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -12,11 +14,12 @@ import android.widget.Toast;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.textfield.MaterialAutoCompleteTextView;
 import com.google.android.material.textfield.TextInputEditText;
@@ -26,7 +29,7 @@ import com.google.android.material.timepicker.TimeFormat;
 import java.util.ArrayList;
 import java.util.List;
 
-public class SettingsActivity extends AppCompatActivity {
+public class SettingsActivity extends BaseActivity {
     private TextInputEditText key;
     private TextInputEditText model;
     private TextInputEditText fallback;
@@ -40,8 +43,14 @@ public class SettingsActivity extends AppCompatActivity {
     private Button briefTime;
     private Button usageBtn;
     private MaterialSwitch syncSwitch;
+    private MaterialSwitch attendAsk;
     private TextInputEditText remind;
     private TextInputEditText about;
+
+    private Button themeBtn;
+
+    private final ActivityResultLauncher<String[]> semesterPick =
+            registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::importSemester);
 
     private final ActivityResultLauncher<String[]> perms =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> loadCalendars());
@@ -66,12 +75,19 @@ public class SettingsActivity extends AppCompatActivity {
         briefTime = findViewById(R.id.btn_brief_time);
         usageBtn = findViewById(R.id.btn_usage);
         syncSwitch = findViewById(R.id.sw_sync);
+        attendAsk = findViewById(R.id.sw_attend_ask);
         remind = findViewById(R.id.remind);
         about = findViewById(R.id.about);
         syncSwitch.setChecked(Prefs.syncOn(this));
+        attendAsk.setChecked(Prefs.attendAsk(this));
         remind.setText(String.valueOf(Prefs.classRemind(this)));
         about.setText(Prefs.aboutMe(this));
         findViewById(R.id.btn_meals).setOnClickListener(v -> startActivity(new Intent(this, MealsActivity.class)));
+        findViewById(R.id.btn_semester).setOnClickListener(v -> semesterPick.launch(new String[]{"*/*"}));
+        findViewById(R.id.btn_cleanup).setOnClickListener(v -> cleanup());
+        themeBtn = findViewById(R.id.btn_theme);
+        renderTheme();
+        themeBtn.setOnClickListener(v -> pickTheme());
 
         briefSwitch.setChecked(Prefs.briefOn(this));
         briefMin = Prefs.briefMin(this);
@@ -108,6 +124,70 @@ public class SettingsActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         usageState();
+    }
+
+    private void renderTheme() {
+        int m = Prefs.theme(this);
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        themeBtn.setText("Theme: " + (m == 1 ? "Light" : m == 2 ? "Dark" : "Follow phone") + "  (showing " + (night ? "dark" : "light") + ")");
+    }
+
+    private void pickTheme() {
+        String[] names = {"Follow phone", "Light", "Dark"};
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Theme")
+                .setSingleChoiceItems(names, Prefs.theme(this), (d, i) -> {
+                    Prefs.setTheme(this, i);
+                    d.dismiss();
+                    AppCompatDelegate.setDefaultNightMode(Aide.nightMode(i));
+                    getDelegate().setLocalNightMode(Aide.nightMode(i));
+                    recreate();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void importSemester(Uri uri) {
+        if (uri == null) return;
+        Context app = getApplicationContext();
+        Bg.run(() -> {
+            String msg;
+            try {
+                msg = SemesterImport.apply(app, SemesterImport.read(app, uri));
+            } catch (Exception e) {
+                msg = "Could not read that file.";
+            }
+            String shown = msg;
+            Bg.main(() -> Toast.makeText(app, shown, Toast.LENGTH_LONG).show());
+        });
+    }
+
+    private void cleanup() {
+        if (!CalendarHelper.has(this)) {
+            Toast.makeText(this, "Allow calendar access first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Context app = getApplicationContext();
+        Bg.run(() -> {
+            int n = CalSync.staleCount(app);
+            Bg.main(() -> {
+                if (isFinishing()) return;
+                if (n == 0) {
+                    Toast.makeText(app, "No Aide timetable events found in your calendars.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                new MaterialAlertDialogBuilder(this)
+                        .setTitle("Remove " + n + " events?")
+                        .setMessage("These are the class and holiday events Aide added to your calendars. Your own events and task reminders are not touched. Today's timetable is added back right after.")
+                        .setPositiveButton("Remove", (d, w) -> Bg.run(() -> {
+                            int gone = CalSync.removeAll(app);
+                            CalSync.run(app);
+                            Bg.main(() -> Toast.makeText(app, "Removed " + gone + " events", Toast.LENGTH_LONG).show());
+                        }))
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
+        });
     }
 
     private void renderBrief() {
@@ -185,6 +265,7 @@ public class SettingsActivity extends AppCompatActivity {
         }
         Prefs.setClassRemind(this, Math.max(0, Math.min(180, rm)));
         Prefs.setSyncOn(this, syncSwitch.isChecked());
+        Prefs.setAttendAsk(this, attendAsk.isChecked());
         Prefs.setAboutMe(this, about.getText() == null ? "" : about.getText().toString());
         Usage.apply(this);
         android.content.Context app = getApplicationContext();

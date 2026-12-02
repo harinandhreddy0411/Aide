@@ -1,5 +1,6 @@
 package com.aide.app;
 
+import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -16,6 +17,14 @@ import java.util.Locale;
 
 final class Ui {
     private Ui() {}
+
+    static String initials(String name) {
+        String t = name == null ? "" : name.trim();
+        if (t.isEmpty()) return "?";
+        String[] p = t.split("\\s+");
+        if (p.length >= 2) return ("" + p[0].charAt(0) + p[1].charAt(0)).toUpperCase(java.util.Locale.US);
+        return (t.length() <= 3 ? t : t.substring(0, 3)).toUpperCase(java.util.Locale.US);
+    }
 
     static void insets(View root) {
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, ins) -> {
@@ -65,6 +74,7 @@ final class Ui {
     static String kindLabel(String k) {
         if ("viva".equals(k)) return "Viva";
         if ("task".equals(k)) return "Task";
+        if ("assignment".equals(k)) return "Assignment";
         return "Other";
     }
 
@@ -109,8 +119,13 @@ final class Ui {
         return m + " min before";
     }
 
-    static String subline(Db.Item it) {
-        StringBuilder sb = new StringBuilder(kindLabel(it.kind));
+    static String subline(Context c, Db.Item it) {
+        StringBuilder sb = new StringBuilder();
+        if (it.subjectId > 0) {
+            Db.Subject s = Db.get(c).subject(it.subjectId);
+            if (s != null) sb.append(s.name).append(", ");
+        }
+        sb.append(kindLabel(it.kind));
         sb.append(", ").append(new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date(it.start)));
         int[] offs = it.offsetArray();
         if (offs.length > 0) {

@@ -58,6 +58,11 @@ final class Schedule {
         return 0;
     }
 
+    static String dayLabel(String key) {
+        Calendar d = parseDay(key);
+        return d == null ? key : new SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(d.getTime());
+    }
+
     static Calendar parseDay(String key) {
         if (key == null) return null;
         try {
@@ -182,8 +187,10 @@ final class Schedule {
         Map<Long, Db.Subject> subjects = new HashMap<>();
         for (Db.Subject s : db.subjects()) subjects.put(s.id, s);
 
+        boolean outside = !Prefs.inSemester(c, info.key);
+        if (outside && info.banner.isEmpty() && dow >= 2 && dow <= 6) info.banner = "No classes, outside the semester";
         boolean hasLunch = false;
-        if (!off) {
+        if (!off && !outside) {
             for (Db.Slot s : db.slotsFor(info.effDow)) {
                 Block b = new Block();
                 b.slotId = s.id;
@@ -205,11 +212,11 @@ final class Schedule {
                     b.sub = "Free unless a faculty takes it";
                     if (takenId(fa) > 0) becomeClass(b, subjects, takenId(fa), "Took the lunch break");
                 } else if (s.type.equals("advisory")) {
-                    b.title = "Advisory Hour";
+                    b.title = s.label.isEmpty() ? "Advisory Hour" : s.label;
                     b.flexible = true;
                     b.unresolved = fa == null;
                     b.sub = "Free unless a faculty takes it";
-                    if (takenId(fa) > 0) becomeClass(b, subjects, takenId(fa), "Took the advisory hour");
+                    if (takenId(fa) > 0) becomeClass(b, subjects, takenId(fa), "Took this hour");
                 } else {
                     Db.Subject sub = subjects.get(s.subjectId);
                     String name = sub == null ? "Class" : sub.name;
@@ -284,7 +291,8 @@ final class Schedule {
             b.cat = "item";
             b.type = "item";
             b.title = it.title;
-            b.sub = Ui.kindLabel(it.kind);
+            Db.Subject linked = it.subjectId > 0 ? subjects.get(it.subjectId) : null;
+            b.sub = Ui.kindLabel(it.kind) + (linked == null ? "" : " · " + linked.name);
             b.start = when.get(Calendar.HOUR_OF_DAY) * 60 + when.get(Calendar.MINUTE);
             b.end = b.start;
             b.ref = it;
@@ -417,6 +425,9 @@ final class Schedule {
 
     static void changed(Context c) {
         Context app = c.getApplicationContext();
-        Bg.run(() -> CalSync.run(app));
+        Bg.run(() -> {
+            CalSync.run(app);
+            NextItemWidget.refresh(app);
+        });
     }
 }
